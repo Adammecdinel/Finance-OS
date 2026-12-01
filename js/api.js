@@ -270,6 +270,28 @@
       return 'nutrition_fuel';
     }
 
+    _normalizeMonthKey(rawMonth, fallbackDateStr = '') {
+      if (rawMonth !== null && rawMonth !== undefined) {
+        const str = String(rawMonth).trim();
+        if (/^\d{4}-\d{2}$/.test(str)) {
+          return str;
+        }
+        const isoPrefix = str.match(/^(\d{4}-\d{2})-\d{2}/);
+        if (isoPrefix) {
+          return isoPrefix[1];
+        }
+        // Xử lý trường hợp Google Sheets tự chuyển "2026-12" thành Date string ("Tue Dec 01 2026...")
+        const parsed = new Date(str);
+        if (!Number.isNaN(parsed.getTime())) {
+          return getLocalMonthKey(parsed);
+        }
+      }
+      if (fallbackDateStr && /^\d{4}-\d{2}/.test(fallbackDateStr)) {
+        return fallbackDateStr.slice(0, 7);
+      }
+      return null;
+    }
+
     _normalizeTransaction(item, idx) {
       if (!item || typeof item !== 'object') return null;
       const amount = Number(item.amount ?? item.Amount ?? item.value ?? 0);
@@ -293,7 +315,7 @@
         }
       }
 
-      const month = item.month || item.Month || dateStr.slice(0, 7);
+      const month = this._normalizeMonthKey(item.month ?? item.Month, dateStr) || dateStr.slice(0, 7);
       const id = String(item.id ?? item.ID ?? `gas_${dateStr}_${idx}_${amount}`);
 
       return {
@@ -311,21 +333,26 @@
       if (!rawBudgets || typeof rawBudgets !== 'object') return null;
       const result = {};
 
-      // Trường hợp lưu theo từng tháng: { "2026-12": { totalAvailable, allocations } }
+      // Trường hợp lưu theo từng tháng: { "2026-12": { ... } } hoặc key bị Sheets đổi thành Date string
       const keys = Object.keys(rawBudgets);
-      const hasMonthKeys = keys.some((k) => /^\d{4}-\d{2}$/.test(k));
+      let matchedMonthEntries = 0;
 
-      if (hasMonthKeys) {
-        keys.forEach((k) => {
-          if (/^\d{4}-\d{2}$/.test(k) && rawBudgets[k]) {
-            result[k] = this._extractSingleMonthBudget(rawBudgets[k]);
-          }
-        });
-        return Object.keys(result).length ? result : null;
+      keys.forEach((k) => {
+        const val = rawBudgets[k];
+        if (!val || typeof val !== 'object' || Array.isArray(val)) return;
+        const normalizedKey = this._normalizeMonthKey(k);
+        if (normalizedKey) {
+          result[normalizedKey] = this._extractSingleMonthBudget(val);
+          matchedMonthEntries += 1;
+        }
+      });
+
+      if (matchedMonthEntries > 0) {
+        return result;
       }
 
-      // Trường hợp trả về phẳng cho tháng hiện tại
-      const targetMonth = rawBudgets.month || getLocalMonthKey();
+      // Trường hợp trả về phẳng cho 1 tháng: { month: "2026-12", totalAvailable / availableCash, allocations }
+      const targetMonth = this._normalizeMonthKey(rawBudgets.month) || getLocalMonthKey();
       result[targetMonth] = this._extractSingleMonthBudget(rawBudgets);
       return result;
     }
@@ -343,7 +370,12 @@
       });
 
       const rawTotal = Number(
-        obj.totalAvailable ?? obj.availableFunds ?? obj.monthlyIncome ?? obj.totalBudget ?? sumAlloc
+        obj.totalAvailable ??
+          obj.availableCash ??
+          obj.availableFunds ??
+          obj.monthlyIncome ??
+          obj.totalBudget ??
+          sumAlloc
       );
 
       return {
