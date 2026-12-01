@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Finance OS — Quản lý Tài chính Cá nhân</title>
+  <meta name="description" content="Ứng dụng quản lý tài chính cá nhân tối giản: Ghi chi nhanh 1 chạm, Trí nhớ chi tiêu thông minh, Ngân sách Zero-Based và Phân tích tốc độ tiêu tiền." />
+
+  <!-- PWA & Mobile Capable Meta -->
+  <link rel="manifest" href="./manifest.json" />
+  <meta id="meta-theme-color" name="theme-color" content="#09090B" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Finance OS" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Prevent Theme FOUC -->
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem('finance_os_theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = savedTheme || (prefersDark ? 'dark' : 'light');
+        if (theme === 'dark') {
+          document.documentElement.classList.add('dark');
+          document.getElementById('meta-theme-color').setAttribute('content', '#09090B');
+        } else {
+          document.documentElement.classList.remove('dark');
+          document.getElementById('meta-theme-color').setAttribute('content', '#FAFAFA');
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Custom Ultra-Minimalism Styles -->
+  <link rel="stylesheet" href="./styles.css" />
+
+  <!-- Lucide Icons CDN & Chart.js CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body class="min-h-screen selection:bg-zinc-500/20">
+
+  <!-- Top Floating Toast Notification (Optimistic UI) -->
+  <div id="toast-container" class="fixed top-3.5 left-1/2 -translate-x-1/2 z-50 pointer-events-none w-[calc(100%-2rem)] max-w-md flex flex-col items-center gap-2"></div>
+
+  <!-- Minimalist Sticky Top Bar -->
+  <header class="sticky top-0 z-30 fos-top-header">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+      <!-- Left: Brand Identity + Cloud Sync Indicator -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl fos-btn-primary flex items-center justify-center shrink-0 select-none">
+          <span class="font-semibold text-sm tracking-tight">F</span>
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5 mt-2"></span>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm font-semibold tracking-tight fos-text-primary truncate">Finance OS</h1>
+            <button id="btn-sync-pill" type="button" title="Trạng thái đồng bộ Cloud" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] fos-subtle-box fos-text-secondary hover:opacity-80">
+              <span id="sync-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              <span id="sync-status-text" class="hidden sm:inline tabular-nums">Sẵn sàng</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center/Right: Month Switcher & Action Controls -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <!-- Month Selector -->
+        <div class="inline-flex items-center fos-subtle-box px-1 py-0.5">
+          <button id="btn-prev-month" type="button" aria-label="Tháng trước" class="p-1.5 rounded-lg hover:opacity-75 fos-text-secondary fos-interactive">
+            <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+          </button>
+          <span id="current-month-label" class="px-2 text-xs font-medium tabular-nums fos-text-primary select-none">Tháng 12/2026</span>
+          <button id="btn-next-month" type="button" aria-label="Tháng sau" class="p-1.5 rounded-lg hover:opacity-75 fos-text-secondary fos-interactive">
+            <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <!-- Install PWA Button (shown dynamically when supported) -->
+        <button id="btn-install-pwa" type="button" class="hidden items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium fos-btn-ghost">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span class="hidden md:inline">Cài đặt</span>
+        </button>
+
+        <!-- Manual Sync Button -->
+        <button id="btn-manual-sync" type="button" title="Đồng bộ thủ công" aria-label="Đồng bộ thủ công" class="p-2 fos-btn-ghost">
+          <i id="icon-manual-sync" data-lucide="refresh-cw" class="w-4 h-4"></i>
+        </button>
+
+        <!-- Dark / Light Mode Toggle -->
+        <button id="btn-theme-toggle" type="button" title="Chuyển chế độ Sáng / Tối" aria-label="Chuyển chế độ Sáng / Tối" class="p-2 fos-btn-ghost">
+          <i id="icon-theme-sun" data-lucide="sun" class="w-4 h-4 hidden"></i>
+          <i id="icon-theme-moon" data-lucide="moon" class="w-4 h-4"></i>
+        </button>
+
+        <!-- API & App Settings Gear -->
+        <button id="btn-open-settings" type="button" title="Cấu hình API & Đồng bộ" aria-label="Cấu hình API & Đồng bộ" class="p-2 fos-btn-ghost relative">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span id="pending-queue-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-[10px] font-semibold text-zinc-950 tabular-nums items-center justify-center">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace: Mobile Tabbed (< 1024px) & Desktop 2-Column Split (>= 1024px) -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-28 lg:pb-12">
+    <div class="lg:grid lg:grid-cols-[420px_minmax(0,1fr)] lg:gap-7 lg:items-start">
+
+      <!-- ====================================================================
+           LEFT COLUMN (420px Fixed on Desktop) — ZONE 1: GHI CHI NHANH
+           ==================================================================== -->
+      <section id="section-quick-log" class="fos-desktop-always lg:sticky lg:top-20 space-y-4">
+
+        <!-- Safe-to-Spend Minimalist Header Card -->
+        <div class="fos-card p-5">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <div class="flex items-center gap-1.5 fos-text-secondary text-xs font-medium">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+              <span>Hạn mức an toàn hôm nay</span>
+            </div>
+            <span id="remaining-days-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full fos-subtle-box fos-text-secondary tabular-nums">
+              Còn 31 ngày
+            </span>
+          </div>
+
+          <div class="flex items-baseline justify-between gap-3 my-2">
+            <div id="safe-to-spend-value" class="text-3xl sm:text-[34px] font-semibold tracking-tight fos-text-primary tabular-nums leading-none">
+              0k₫
+            </div>
+            <div id="safe-to-spend-sub" class="text-xs fos-text-secondary tabular-nums text-right">
+              0% ngân sách
+            </div>
+          </div>
+
+          <!-- Ultra-thin 4px Monthly Progress Bar -->
+          <div class="w-full h-1 rounded-full overflow-hidden mt-3.5" style="background-color: var(--track-bg);">
+            <div id="monthly-progress-bar" class="h-full rounded-full transition-all duration-300" style="width: 0%; background-color: var(--text-primary);"></div>
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] fos-text-secondary mt-2 tabular-nums">
+            <span id="monthly-spent-summary">Đã tiêu: 0k₫</span>
+            <span id="monthly-remaining-summary">Còn lại: 0k₫</span>
+          </div>
+        </div>
+
+        <!-- Quick-Log Entry Form Card -->
+        <form id="quick-log-form" class="fos-card p-5 space-y-4" novalidate>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-semibold tracking-tight fos-text-primary">Ghi chi nhanh</h2>
+            </div>
+            <!-- Discrete Date Input (Defaults to Today for 1-hand zero-friction) -->
+            <label class="inline-flex items-center gap-1.5 text-xs fos-text-secondary cursor-pointer fos-subtle-box px-2.5 py-1 hover:opacity-85">
+              <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+              <input id="expense-date" type="date" class="bg-transparent border-none outline-none text-xs fos-text-primary tabular-nums cursor-pointer p-0 w-[98px]" />
+            </label>
+          </div>
+
+          <!-- 1-Second Quick-Presets Strip -->
+          <div>
+            <div class="text-[11px] font-medium fos-text-secondary mb-1.5 flex items-center justify-between">
+              <span>Chạm nhanh 1 giây</span>
+              <span class="text-[10px] opacity-75">Điền tức thì</span>
+            </div>
+            <div id="quick-presets-strip" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <!-- Populated by app.js -->
+            </div>
+          </div>
+
+          <!-- Note Input + Smart Autocomplete + Auto-Category Match -->
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-1.5 min-h-[18px]">
+              <label for="expense-note" class="text-xs font-medium fos-text-secondary">
+                Tên khoản chi / Ghi chú
+              </label>
+              <!-- Subtle Auto-Category Match Badge -->
+              <span id="auto-category-badge" class="hidden items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full fos-subtle-box fos-text-primary animate-chip">
+                <span id="auto-category-dot" class="w-1.5 h-1.5 rounded-full"></span>
+                <span>Tự nhận diện từ lịch sử</span>
+              </span>
+            </div>
+
+            <div class="relative">
+              <input
+                id="expense-note"
+                type="text"
+                autocomplete="off"
+                placeholder="VD: Cà phê, Vé ngày tập gym, Cá ngừ..."
+                class="w-full fos-input px-3.5 py-2.5 pr-8 text-sm"
+              />
+              <button id="btn-clear-note" type="button" aria-label="Xóa ghi chú" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 p-1 fos-text-secondary hover:opacity-75">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+
+            <!-- Predictive Chips Horizontal Strip (Appears when >= 1 char typed) -->
+            <div id="predictive-chips-container" class="hidden pt-2">
+              <div id="predictive-chips-list" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <!-- Populated dynamically by ExpenseMemoryEngine -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Large Amount Input (k₫) -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="expense-amount" class="text-xs font-medium fos-text-secondary">
+                Số tiền chi tiêu
+              </label>
+              <span id="amount-vnd-hint" class="text-[11px] fos-text-secondary tabular-nums">
+                Đơn vị: nghìn đồng (k₫)
+              </span>
+            </div>
+            <div class="relative flex items-center">
+              <input
+                id="expense-amount"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                placeholder="0"
+                class="w-full fos-input pl-4 pr-14 py-3 text-2xl font-semibold tracking-tight tabular-nums"
+              />
+              <span class="absolute right-3.5 text-sm font-semibold fos-text-secondary select-none tabular-nums">
+                k₫
+              </span>
+            </div>
+          </div>
+
+          <!-- 5-Category Selection Grid with Semantic Dots & Remaining Balances -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-medium fos-text-secondary">Nhóm chi tiêu</span>
+              <span id="selected-category-hint" class="text-[11px] fos-text-secondary truncate max-w-[210px]"></span>
+            </div>
+            <div id="category-selection-grid" class="grid grid-cols-2 gap-2">
+              <!-- Populated by app.js -->
+            </div>
+          </div>
+
+          <!-- Primary Submit Button (Optimistic UI) -->
+          <button id="btn-save-expense" type="submit" class="w-full fos-btn-primary py-3.5 px-4 text-sm font-semibold flex items-center justify-center gap-2">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Lưu giao dịch</span>
+          </button>
+        </form>
+      </section>
+
+      <!-- ====================================================================
+           RIGHT COLUMN (Expanded on Desktop) — ANALYTICS & ZERO-BASED BUDGET
+           ==================================================================== -->
+      <div class="min-w-0 space-y-6 mt-4 lg:mt-0">
+
+        <!-- Desktop View Switcher (Visible >= 1024px for effortless focus or split overview) -->
+        <div class="hidden lg:flex items-center justify-between fos-card px-4 py-2.5">
+          <div class="flex items-center gap-2 text-xs fos-text-secondary">
+            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+            <span>Không gian quản trị tài chính</span>
+          </div>
+          <div class="inline-flex items-center gap-1 fos-subtle-box p-1">
+            <button type="button" data-desktop-view="all" class="desktop-view-btn px-3 py-1 rounded-lg text-xs font-medium fos-btn-primary">
+              Tổng hợp
+            </button>
+            <button type="button" data-desktop-view="analytics" class="desktop-view-btn px-3 py-1 rounded-lg text-xs font-medium fos-text-secondary hover:opacity-80">
+              Phân tích & Lịch sử
+            </button>
+            <button type="button" data-desktop-view="budget" class="desktop-view-btn px-3 py-1 rounded-lg text-xs font-medium fos-text-secondary hover:opacity-80">
+              Thiết lập Ngân sách
+            </button>
+          </div>
+        </div>
+
+        <!-- ==================================================================
+             ZONE 3: PHÂN TÍCH & LỊCH SỬ GIAO DỊCH
+             ================================================================== -->
+        <section id="section-analytics" class="fos-mobile-hidden space-y-6">
+
+          <!-- Top Analytics Grid: Burn-rate Trackers + Minimalist Doughnut Chart -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+
+            <!-- Burn-rate Trackers Card -->
+            <div class="xl:col-span-7 fos-card p-5 flex flex-col justify-between">
+              <div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <div>
+                    <h2 class="text-sm font-semibold tracking-tight fos-text-primary">Tốc độ tiêu tiền (Burn-rate)</h2>
+                    <p class="text-xs fos-text-secondary mt-0.5">So sánh mức chi thực tế với nhịp thời gian trong tháng</p>
+                  </div>
+                  <div class="inline-flex items-center gap-1.5 px-2.5 py-1 fos-subtle-box text-[11px] fos-text-secondary tabular-nums">
+                    <span class="inline-block w-0.5 h-3 rounded-full" style="background-color: var(--text-primary);"></span>
+                    <span id="time-elapsed-label">Nhịp tháng: 3%</span>
+                  </div>
+                </div>
+
+                <div id="burn-rate-trackers" class="space-y-4">
+                  <!-- Populated by app.js -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Minimalist Doughnut Chart Card -->
+            <div class="xl:col-span-5 fos-card p-5 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-3">
+                <div>
+                  <h2 class="text-sm font-semibold tracking-tight fos-text-primary">Cơ cấu chi tiêu thực tế</h2>
+                  <p class="text-xs fos-text-secondary mt-0.5">Tỷ trọng giữa 5 nhóm chi tiêu</p>
+                </div>
+              </div>
+
+              <div class="relative w-44 h-44 mx-auto my-2 flex items-center justify-center">
+                <canvas id="expense-doughnut-chart" aria-label="Biểu đồ cơ cấu chi tiêu" role="img"></canvas>
+                <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-4">
+                  <span class="text-[11px] fos-text-secondary">Tổng thực chi</span>
+                  <span id="doughnut-center-total" class="text-lg font-semibold tracking-tight fos-text-primary tabular-nums mt-0.5">0k₫</span>
+                </div>
+              </div>
+
+              <div id="doughnut-legend" class="space-y-1.5 mt-3 pt-3 border-t fos-border">
+                <!-- Populated by charts.js / app.js -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Monthly Transaction History Card -->
+          <div class="fos-card p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold tracking-tight fos-text-primary">Danh sách giao dịch trong tháng</h2>
+                <p id="history-summary-subtitle" class="text-xs fos-text-secondary tabular-nums mt-0.5">0 giao dịch • Tổng 0k₫</p>
+              </div>
+            </div>
+
+            <!-- Search & Category Filter Controls -->
+            <div class="space-y-2.5">
+              <div class="relative">
+                <i data-lucide="search" class="w-4 h-4 fos-text-secondary absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input
+                  id="history-search-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="Tìm kiếm nhanh khoản chi (hỗ trợ gõ không dấu)..."
+                  class="w-full fos-input pl-9 pr-9 py-2.5 text-sm"
+                />
+                <button id="btn-clear-search" type="button" aria-label="Xóa tìm kiếm" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 p-1 fos-text-secondary hover:opacity-75">
+                  <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+
+              <!-- Category Filter Strip -->
+              <div id="history-filter-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                <!-- Populated by app.js -->
+              </div>
+            </div>
+
+            <!-- Grouped Transactions Container -->
+            <div id="transactions-grouped-list" class="space-y-5 pt-1">
+              <!-- Populated by app.js -->
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================================================================
+             ZONE 2: THIẾT LẬP NGÂN SÁCH THÁNG (ZERO-BASED ALLOCATION)
+             ================================================================== -->
+        <section id="section-budget" class="fos-mobile-hidden">
+          <div class="fos-card p-5 sm:p-6 space-y-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="text-sm font-semibold tracking-tight fos-text-primary">Thiết lập Ngân sách Tháng (Zero-Based)</h2>
+                <p class="text-xs fos-text-secondary mt-0.5">Chủ động phân bổ từng đồng vốn hiện có vào 5 nhóm cốt lõi & quỹ đệm</p>
+              </div>
+              <span id="budget-month-badge" class="text-xs font-medium px-2.5 py-1 fos-subtle-box fos-text-primary tabular-nums">
+                Tháng 12/2026
+              </span>
+            </div>
+
+            <!-- Mandatory Top Input: Total Available Funds This Month (k₫) -->
+            <div class="fos-subtle-box p-4">
+              <label for="budget-total-available" class="block text-xs font-medium fos-text-secondary mb-2">
+                Mức tài chính hiện có tháng này (k₫) <span class="text-rose-500">*</span>
+              </label>
+              <div class="relative flex items-center">
+                <input
+                  id="budget-total-available"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  step="50"
+                  placeholder="VD: 8000"
+                  class="w-full fos-input pl-4 pr-14 py-3 text-2xl font-semibold tracking-tight tabular-nums"
+                />
+                <span class="absolute right-4 text-sm font-semibold fos-text-secondary tabular-nums select-none">k₫</span>
+              </div>
+              <div class="flex items-center justify-between text-[11px] fos-text-secondary mt-2 tabular-nums">
+                <span id="budget-available-vnd-text">Tương đương: 0 ₫</span>
+                <span>Điều chỉnh linh hoạt theo từng tháng</span>
+              </div>
+            </div>
+
+            <!-- Volatility & Events Buffer Card -->
+            <div id="buffer-fund-card" class="fos-card p-4 space-y-3">
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-2">
+                  <div id="buffer-icon-wrap" class="w-8 h-8 rounded-xl fos-subtle-box flex items-center justify-center shrink-0">
+                    <i id="buffer-status-icon" data-lucide="layers" class="w-4 h-4 fos-text-primary"></i>
+                  </div>
+                  <div>
+                    <h3 class="text-xs font-semibold fos-text-primary">Quỹ đệm biến động &amp; Sự kiện</h3>
+                    <p id="buffer-subtitle" class="text-[11px] fos-text-secondary">Tự động giữ lại phần chưa phân bổ vào 5 nhóm</p>
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div id="buffer-amount-value" class="text-lg font-semibold tabular-nums fos-text-primary">0k₫</div>
+                  <div id="buffer-percent-value" class="text-[11px] font-medium tabular-nums fos-text-secondary">Giữ lại 0.0%</div>
+                </div>
+              </div>
+
+              <!-- Stacked Multi-Category Allocation Bar -->
+              <div id="budget-stacked-bar" class="w-full h-2 rounded-full overflow-hidden flex gap-0.5" style="background-color: var(--track-bg);">
+                <!-- Populated dynamically -->
+              </div>
+
+              <!-- Over-Allocation Warning Banner (Hidden when valid) -->
+              <div id="buffer-overbudget-warning" class="hidden items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-rose-500" style="background-color: rgba(244, 63, 94, 0.08); border: 1px solid rgba(244, 63, 94, 0.35);">
+                <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                <span id="buffer-warning-text" class="tabular-nums">Tổng phân bổ đang vượt mức tài chính hiện có!</span>
+              </div>
+            </div>
+
+            <!-- 5 Category Minimalist Sliders + Exact Inputs -->
+            <div id="budget-allocations-list" class="space-y-4">
+              <!-- Populated by app.js -->
+            </div>
+
+            <!-- Save & Sync Budget Button -->
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t fos-border">
+              <div class="text-xs fos-text-secondary tabular-nums">
+                Tổng 5 nhóm phân bổ: <strong id="budget-total-allocated-label" class="fos-text-primary font-semibold">0k₫</strong>
+              </div>
+              <button id="btn-save-budget" type="button" class="fos-btn-primary px-5 py-2.5 text-sm font-semibold inline-flex items-center gap-2">
+                <i data-lucide="check" class="w-4 h-4"></i>
+                <span>Lưu &amp; Đồng bộ Ngân sách</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- ======================================================================
+       MOBILE BOTTOM NAVIGATION BAR (< 1024px, Frosted Glass)
+       ====================================================================== -->
+  <nav aria-label="Điều hướng chính" class="lg:hidden fixed bottom-0 inset-x-0 z-40 fos-bottom-nav">
+    <div class="grid grid-cols-3 h-16 max-w-md mx-auto px-2">
+      <button type="button" data-mobile-tab="quick-log" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 fos-text-primary font-medium">
+        <i data-lucide="zap" class="w-5 h-5"></i>
+        <span class="text-[11px]">Ghi nhanh</span>
+      </button>
+      <button type="button" data-mobile-tab="budget" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 fos-text-secondary font-medium">
+        <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+        <span class="text-[11px]">Ngân sách</span>
+      </button>
+      <button type="button" data-mobile-tab="analytics" class="mobile-nav-btn flex flex-col items-center justify-center gap-1 fos-text-secondary font-medium">
+        <i data-lucide="pie-chart" class="w-5 h-5"></i>
+        <span class="text-[11px]">Phân tích</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ======================================================================
+       SETTINGS & CLOUD SYNC MODAL (Gear Icon)
+       ====================================================================== -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 items-center justify-center p-4" style="background-color: var(--modal-backdrop); backdrop-filter: blur(4px);">
+    <div role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" class="fos-card w-full max-w-lg p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between gap-2 pb-3 border-b fos-border">
+        <div class="flex items-center gap-2">
+          <i data-lucide="settings-2" class="w-4 h-4 fos-text-primary"></i>
+          <h2 id="settings-modal-title" class="text-sm font-semibold fos-text-primary">Kết nối Google Apps Script &amp; Dữ liệu</h2>
+        </div>
+        <button id="btn-close-settings" type="button" aria-label="Đóng" class="p-1.5 fos-btn-ghost">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- API URL Configuration -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <label for="input-api-url" class="text-xs font-medium fos-text-primary">
+            Google Apps Script Web App URL (API_URL)
+          </label>
+          <button id="btn-reset-api-url" type="button" class="text-[11px] fos-text-secondary underline hover:opacity-80">
+            Khôi phục mặc định
+          </button>
+        </div>
+        <input
+          id="input-api-url"
+          type="url"
+          placeholder="https://script.google.com/macros/s/.../exec"
+          class="w-full fos-input px-3.5 py-2.5 text-xs font-mono"
+        />
+        <p class="text-[11px] fos-text-secondary leading-relaxed">
+          Mọi request POST sử dụng <code class="px-1 py-0.5 rounded fos-subtle-box">text/plain;charset=utf-8</code> và <code class="px-1 py-0.5 rounded fos-subtle-box">redirect: "follow"</code> để tương thích tuyệt đối với Google Sheets.
+        </p>
+      </div>
+
+      <!-- Sync Status & Actions -->
+      <div class="fos-subtle-box p-3.5 space-y-3">
+        <div class="flex items-center justify-between text-xs">
+          <span class="fos-text-secondary">Trạng thái kết nối:</span>
+          <span id="modal-sync-status" class="font-medium fos-text-primary tabular-nums">Sẵn sàng</span>
+        </div>
+        <div class="flex items-center justify-between text-xs">
+          <span class="fos-text-secondary">Hàng đợi chờ đồng bộ:</span>
+          <span id="modal-pending-count" class="font-medium fos-text-primary tabular-nums">0 mục</span>
+        </div>
+        <div class="flex items-center justify-between text-xs">
+          <span class="fos-text-secondary">Từ điển thói quen đã học:</span>
+          <span id="modal-memory-count" class="font-medium fos-text-primary tabular-nums">0 khoản chi</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+          <button id="btn-save-api-url" type="button" class="fos-btn-primary py-2.5 px-3 text-xs font-semibold flex items-center justify-center gap-1.5">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            <span>Lưu URL</span>
+          </button>
+          <button id="btn-modal-sync-now" type="button" class="fos-btn-ghost py-2.5 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 fos-text-primary">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Đồng bộ thủ công ngay</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Local Utilities & Demo Data -->
+      <div class="space-y-2 pt-1 border-t fos-border">
+        <span class="block text-xs font-medium fos-text-secondary">Công cụ dữ liệu cục bộ</span>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button id="btn-load-demo-data" type="button" class="fos-btn-ghost py-2 px-3 text-xs font-medium flex items-center justify-center gap-1.5">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>Nạp dữ liệu mẫu</span>
+          </button>
+          <button id="btn-export-json" type="button" class="fos-btn-ghost py-2 px-3 text-xs font-medium flex items-center justify-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Xuất JSON</span>
+          </button>
+          <button id="btn-clear-local-data" type="button" class="fos-btn-ghost py-2 px-3 text-xs font-medium text-rose-500 flex items-center justify-center gap-1.5">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span>Xóa cục bộ</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modular Vanilla JavaScript Architecture -->
+  <script src="./js/config.js" defer></script>
+  <script src="./js/memory-engine.js" defer></script>
+  <script src="./js/api.js" defer></script>
+  <script src="./js/charts.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>
