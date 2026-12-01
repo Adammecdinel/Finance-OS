@@ -363,10 +363,20 @@
         }
       });
 
-      // Tự động đẩy hàng đợi khi có mạng trở lại
+      // Tự động đẩy hàng đợi & kéo dữ liệu mới khi có mạng trở lại hoặc khi mở lại app trên điện thoại
       window.addEventListener('online', () => {
-        if (this.apiService.getQueue().length > 0) {
-          this.handleManualSync(false);
+        this.performThrottledSync();
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && navigator.onLine) {
+          this.performThrottledSync();
+        }
+      });
+
+      window.addEventListener('focus', () => {
+        if (navigator.onLine) {
+          this.performThrottledSync();
         }
       });
     }
@@ -1068,8 +1078,10 @@
         action: 'saveBudget',
         month: this.state.currentMonth,
         totalAvailable: budget.totalAvailable,
+        availableCash: budget.totalAvailable,
         totalBudget: totalAllocated5,
         buffer,
+        bufferReserve: buffer,
         allocations: { ...budget.allocations },
         ...budget.allocations
       });
@@ -1415,10 +1427,20 @@
     }
 
     async performSilentInitialSync() {
+      this._lastAutoSyncAt = Date.now();
       const res = await this.apiService.manualSync(this.state.currentMonth);
       if (res.ok) {
         this.mergeRemoteData(res);
       }
+    }
+
+    async performThrottledSync() {
+      const now = Date.now();
+      if (this._lastAutoSyncAt && now - this._lastAutoSyncAt < 10000) {
+        return;
+      }
+      this._lastAutoSyncAt = now;
+      await this.handleManualSync(false);
     }
 
     async handleManualSync(showFeedback = true) {

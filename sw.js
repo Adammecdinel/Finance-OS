@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finance-os-v1.0.0';
+const CACHE_NAME = 'finance-os-v1.0.2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -46,19 +46,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Network-First for app shell so updates on GitHub Pages appear immediately on phone
   event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      const fetchPromise = fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
-          }
-          return networkResponse;
-        })
-        .catch(() => cachedResponse);
-
-      return cachedResponse || fetchPromise;
-    })
+    fetch(request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const responseClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
+        }
+        return networkResponse;
+      })
+      .catch(() => caches.match(request))
   );
 });

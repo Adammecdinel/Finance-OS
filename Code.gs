@@ -40,6 +40,22 @@ function ensureSheets() {
   return { txSheet, budgetSheet };
 }
 
+function formatDateCell(val) {
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  return String(val || '').trim();
+}
+
+function formatMonthCell(val) {
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM');
+  }
+  const str = String(val || '').trim();
+  const match = str.match(/^(\d{4}-\d{2})/);
+  return match ? match[1] : str;
+}
+
 function doGet() {
   const { txSheet, budgetSheet } = ensureSheets();
 
@@ -48,10 +64,11 @@ function doGet() {
   for (let i = 1; i < txRows.length; i++) {
     const [id, date, month, category, amount, note, createdAt] = txRows[i];
     if (!id) continue;
+    const formattedDate = formatDateCell(date);
     transactions.push({
       id: String(id),
-      date: date instanceof Date ? Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(date),
-      month: String(month),
+      date: formattedDate,
+      month: formatMonthCell(month) || formattedDate.slice(0, 7),
       category: String(category),
       amount: Number(amount) || 0,
       note: String(note || ''),
@@ -63,8 +80,9 @@ function doGet() {
   const budgets = {};
   for (let i = 1; i < budgetRows.length; i++) {
     const [month, totalAvailable, housing, nutrition, fitness, tech, social] = budgetRows[i];
-    if (!month) continue;
-    budgets[String(month)] = {
+    const monthKey = formatMonthCell(month);
+    if (!monthKey) continue;
+    budgets[monthKey] = {
       totalAvailable: Number(totalAvailable) || 0,
       allocations: {
         housing_commute: Number(housing) || 0,
@@ -88,8 +106,8 @@ function doPost(e) {
     if (action === 'addTransaction') {
       txSheet.appendRow([
         payload.id,
-        payload.date,
-        payload.month,
+        "'" + String(payload.date || ''),
+        "'" + String(payload.month || ''),
         payload.category,
         Number(payload.amount) || 0,
         payload.note || '',
@@ -110,11 +128,11 @@ function doPost(e) {
     }
 
     if (action === 'saveBudget') {
-      const month = String(payload.month);
+      const month = formatMonthCell(payload.month);
       const alloc = payload.allocations || {};
       const rows = budgetSheet.getDataRange().getValues();
       const rowValues = [
-        month,
+        "'" + month,
         Number(payload.totalAvailable) || 0,
         Number(alloc.housing_commute) || 0,
         Number(alloc.nutrition_fuel) || 0,
@@ -126,7 +144,7 @@ function doPost(e) {
 
       let updated = false;
       for (let i = 1; i < rows.length; i++) {
-        if (String(rows[i][0]) === month) {
+        if (formatMonthCell(rows[i][0]) === month) {
           budgetSheet.getRange(i + 1, 1, 1, rowValues.length).setValues([rowValues]);
           updated = true;
           break;
